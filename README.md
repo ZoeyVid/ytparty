@@ -70,7 +70,7 @@ relay; each one's server backend is simply ignored while the relay is connected.
    A livestream's video that starts later (turned on or resized mid‑stream) can be a few seconds off.
    The latest ffmpeg and yt-dlp are expected; older versions can fail.
 2. **To sync with others**, either:
-   - **Relay:** enter host / port and, as the password, the relay's public key (from its log) in the
+   - **Relay:** enter host / port and, as the password, the relay's key (from its log) in the
      in‑game *Relay* screen and connect. Run your own
      with Docker (`relay/compose.yaml` + `relay/Dockerfile`, image `ghcr.io/zoeyvid/ytparty`) — see
      [`relay/README.md`](relay/README.md).

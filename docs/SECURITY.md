@@ -12,33 +12,39 @@ interpreter, without access to Java classes. The security surface is the **backe
 - **On a Minecraft server** (server mod / plugin) the transport is Minecraft's own player connection —
   there is no extra crypto layer, and trust follows the server.
 - **The relay** is meant to face the open internet, so it is end‑to‑end encrypted and gated by its
-  public key, which clients keep like a password.
+  key, which clients keep like a password.
 
 ## Relay transport encryption
 
-The relay has a static **X25519** key pair. Clients enter its public key (in the *Relay* screen's
-password field); the private key never leaves the relay. The handshake follows the Noise NK pattern
-with an added post‑quantum exchange:
+The relay has two static key pairs, **P‑521** (ECDH) and **ML‑DSA‑87** (signatures). Clients enter its
+key, the SHA‑384 hash of both public keys (in the *Relay* screen's password field); the private keys
+never leave the relay. The handshake follows the Noise NK pattern with an added post‑quantum exchange
+and a post‑quantum signature, so every step is hybrid: post‑quantum ML‑KEM‑1024 / ML‑DSA‑87 (CNSA 2.0)
+with classical P‑521.
 
-- The client sends an ephemeral **X25519** key **and** an ephemeral **ML‑KEM‑768** encapsulation key;
-  the relay answers with its own ephemeral X25519 key, the ML‑KEM ciphertext and two confirmations.
-- An access key is `HMAC‑SHA256`, keyed with the relay's public key, over both handshake messages, the
-  ephemeral X25519 secret and the ML‑KEM secret — so it cannot be derived without the public key.
-- The session key is `HMAC‑SHA256`, keyed with the access key, over the X25519 secret between the
-  client's ephemeral key and the relay's static key, which only the real relay can compute.
+- The client sends an ephemeral **P‑521** key **and** an ephemeral **ML‑KEM‑1024** encapsulation key;
+  the relay answers with its own ephemeral P‑521 key, the ML‑KEM ciphertext and two confirmations.
+- An access key is `HMAC‑SHA384`, keyed with the relay's key, over both handshake messages, the
+  ephemeral P‑521 secret and the ML‑KEM secret — so it cannot be derived without the relay's key.
+- The first confirmation, encrypted with the access key, carries the relay's two public keys and an
+  ML‑DSA‑87 signature over both handshake messages. The client checks that the public keys hash to the
+  relay's key and that the signature is valid.
+- The session key is `HMAC‑SHA384`, keyed with the access key, over the P‑521 secret between the
+  client's ephemeral key and the relay's static key, which only the real relay can compute. The second
+  confirmation proves the relay has it.
 - The client checks both confirmations before it sends anything else: a failed first one means a wrong
-  key, a failed second one means the other side knows the public key but isn't the relay.
+  key or a tampered handshake, a wrong hash, signature or second confirmation means the other side
+  isn't the relay or the second confirmation was tampered with.
 - Traffic is **AES‑256‑GCM** with directional, counter‑based nonces. Every frame after the handshake is
   padded to the next power of two (at least 256 bytes), so its length tells little.
 
 This gives confidentiality and integrity, forward secrecy (ephemeral keys), replay resistance
 (per‑direction counters bound to fresh ephemerals), relay authentication that the clients' shared key
-can't fake, and post‑quantum confidentiality (a future quantum attacker who records traffic still
-faces ML‑KEM). The relay's authentication itself is classical X25519; it only counts at connection time
-and would also need the public key. The Java client and Go relay are byte‑compatible. Whoever has the
-public key can connect but can't pose as the relay, so keep it like a password. The relay refuses to
-start without a valid private key, prints an example one to copy, and logs the public key at every
-start.
+can't fake, and post‑quantum confidentiality and authentication: an attacker has to break both P‑521
+and ML‑KEM to read traffic, and both P‑521 and ML‑DSA to pose as the relay. No 256‑bit elliptic curve
+(X25519, P‑256) is used. The Java client and Go relay are byte‑compatible. Whoever has the relay's key
+can connect but can't pose as the relay, so keep it like a password. The relay refuses to start without
+valid private keys, prints an example to copy, and logs the key for clients at every start.
 
 ## Party access
 
@@ -47,8 +53,9 @@ start.
 - **Permission levels** (LISTEN / INVITE / MANAGE) gate what a member may do; only managers can change
   the playlist, playback, levels or public status.
 - The relay **rate‑limits per IP** (IPv6 per /48) to blunt connection/again spam, caps every handshake
-  message at its exact size and gives a handshake 5 s. Failed handshakes are logged with the IP
-  (`auth failed`), e.g. for fail2ban.
+  message at its exact size and gives a handshake 5 s. A handshake costs the relay a few milliseconds of
+  CPU (P‑521 and the ML‑DSA signature) before it knows whether the client has the key, so the rate limit
+  is what bounds that load. Failed handshakes are logged with the IP (`auth failed`), e.g. for fail2ban.
 - At login the relay checks the name (Vanilla's rule: 1–16 printable ASCII characters, no space), the
   UUID and the token, and rejects anything else; see [`PROTOCOL.md`](PROTOCOL.md) for all field limits.
 
@@ -57,7 +64,7 @@ start.
 The published relay image is minimal and the shipped `compose.yaml` runs it locked down —
 non‑root user, `cap_drop: ALL`, `no-new-privileges`, bridged networking. Keep the relay's private key
 out of the compose file (use an `.env` / secret). The client writes its config owner‑only where the file
-system supports it, as it holds the relay's public key.
+system supports it, as it holds the relay's key.
 
 ## Assumptions
 

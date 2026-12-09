@@ -16,6 +16,7 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.KeyPair;
+import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -78,28 +79,35 @@ public final class RelayClient {
             DataInputStream in = new DataInputStream(s.getInputStream());
             OutputStream os = s.getOutputStream();
 
-            KeyPair xc = RelayCrypto.genX25519();
-            KeyPair mk = RelayCrypto.genMlKem();
+            KeyPair xc = RelayCrypto.gen("EC");
+            KeyPair mk = RelayCrypto.gen("ML-KEM-1024");
             byte[] cn = new byte[16];
             RelayCrypto.RNG.nextBytes(cn);
             ByteArrayOutputStream m1 = new ByteArrayOutputStream();
             m1.write(cn);
-            m1.write(RelayCrypto.x25519Pub(xc));
-            m1.write(RelayCrypto.mlkemEk(mk));
+            m1.write(RelayCrypto.raw(xc, RelayCrypto.EC_PUB));
+            m1.write(RelayCrypto.raw(mk, 1568));
             byte[] msg1 = m1.toByteArray();
             writeFrame(os, msg1);
 
-            byte[] msg2 = readFrame(in, 16 + 32 + 1088 + 16 + 16);
-            if (msg2.length != 16 + 32 + 1088 + 16 + 16) { fail("Relay: invalid handshake"); s.close(); return; }
-            byte[] core = Arrays.copyOf(msg2, 16 + 32 + 1088);
-            byte[] ee = RelayCrypto.x25519Agree(xc.getPrivate(), Arrays.copyOfRange(msg2, 16, 48));
-            byte[] ssm = RelayCrypto.mlkemDecapsulate(mk.getPrivate(), Arrays.copyOfRange(msg2, 48, core.length));
-            byte[] access = RelayCrypto.hmac(key, "ytparty-access-v3".getBytes(StandardCharsets.UTF_8), msg1, core, ee, ssm);
-            byte[] session = RelayCrypto.hmac(access, "ytparty-sk-v3".getBytes(StandardCharsets.UTF_8), RelayCrypto.x25519Agree(xc.getPrivate(), key));
-            try { RelayCrypto.decrypt(access, RelayCrypto.nonce(1, 0), Arrays.copyOfRange(msg2, core.length, core.length + 16)); }
+            int coreLen = 16 + RelayCrypto.EC_PUB + 1568;
+            int idLen = RelayCrypto.EC_PUB + RelayCrypto.MLDSA_PUB;
+            int msg2Len = coreLen + idLen + 4627 + 16 + 16;
+            byte[] msg2 = readFrame(in, msg2Len);
+            if (msg2.length != msg2Len) { fail("Relay: invalid handshake"); s.close(); return; }
+            byte[] core = Arrays.copyOf(msg2, coreLen);
+            byte[] ee = RelayCrypto.ecAgree(xc.getPrivate(), Arrays.copyOfRange(msg2, 16, 16 + RelayCrypto.EC_PUB));
+            byte[] ssm = RelayCrypto.mlkemDecapsulate(mk.getPrivate(), Arrays.copyOfRange(msg2, 16 + RelayCrypto.EC_PUB, coreLen));
+            byte[] access = RelayCrypto.hmac(key, "ytparty-access-v4".getBytes(StandardCharsets.UTF_8), msg1, core, ee, ssm);
+            byte[] proof;
+            try { proof = RelayCrypto.decrypt(access, RelayCrypto.nonce(1, 0), Arrays.copyOfRange(msg2, coreLen, msg2Len - 16)); }
             catch (GeneralSecurityException e) { fail("Relay: wrong password"); s.close(); return; }
-            try { RelayCrypto.decrypt(session, RelayCrypto.nonce(1, 0), Arrays.copyOfRange(msg2, core.length + 16, msg2.length)); }
-            catch (GeneralSecurityException e) { fail("Relay: not the real relay"); s.close(); return; }
+            byte[] session;
+            try {
+                if (!MessageDigest.isEqual(MessageDigest.getInstance("SHA-384").digest(Arrays.copyOf(proof, idLen)), key) || !RelayCrypto.verify(Arrays.copyOfRange(proof, RelayCrypto.EC_PUB, idLen), Arrays.copyOfRange(proof, idLen, proof.length), "ytparty-sig-v4".getBytes(StandardCharsets.UTF_8), msg1, core)) throw new GeneralSecurityException();
+                session = RelayCrypto.hmac(access, "ytparty-sk-v4".getBytes(StandardCharsets.UTF_8), RelayCrypto.ecAgree(xc.getPrivate(), Arrays.copyOf(proof, RelayCrypto.EC_PUB)));
+                RelayCrypto.decrypt(session, RelayCrypto.nonce(1, 0), Arrays.copyOfRange(msg2, msg2Len - 16, msg2Len));
+            } catch (GeneralSecurityException e) { fail("Relay: not the real relay"); s.close(); return; }
 
             ByteArrayOutputStream idb = new ByteArrayOutputStream();
             DataOutputStream id = new DataOutputStream(idb);

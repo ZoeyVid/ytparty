@@ -6,7 +6,7 @@ The only configurable component. All via environment variables:
 
 | Variable | Required | Default | Meaning |
 |---|---|---|---|
-| `YTPARTY_RELAY_PRIVATE_KEY` | **yes** | — | the relay's X25519 private key, base64url. The relay refuses to start without a valid one and prints an example key. It logs the matching public key at every start; clients enter that public key as their password. |
+| `YTPARTY_RELAY_PRIVATE_KEY` | **yes** | — | the relay's private keys, base64url: a P‑521 private key (66 bytes) followed by an ML‑DSA‑87 seed (32 bytes). The relay refuses to start without a valid one and prints an example key. It logs the matching key for clients (the SHA‑384 hash of both public keys) at every start; clients enter that key as their password. |
 | `YTPARTY_RELAY_HOST` | no | `0.0.0.0` | listen address |
 | `YTPARTY_RELAY_PORT` | no | `25599` | listen port |
 

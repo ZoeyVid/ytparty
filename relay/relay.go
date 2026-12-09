@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/ecdh"
+	"crypto/mldsa"
 	"crypto/rand"
 	"log"
 	"log/slog"
@@ -12,7 +13,9 @@ import (
 type relay struct {
 	mu            sync.Mutex
 	priv          *ecdh.PrivateKey
-	pub           []byte
+	sig           *mldsa.PrivateKey
+	id            []byte
+	key           []byte
 	byID          map[string]*party
 	playerToParty map[string]string
 	conns         map[string]*conn

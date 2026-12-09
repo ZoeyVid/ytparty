@@ -13,15 +13,15 @@ Use the shipped `compose.yaml` from the relay folder: set `YTPARTY_RELAY_PRIVATE
 docker compose up -d
 ```
 
-It listens on **25599/tcp** by default (`image: zoeyvid/ytparty`, or `ghcr.io/zoeyvid/ytparty`). Clients enter the host, port and, as the password, the public key the relay logs at every start in the
+It listens on **25599/tcp** by default (`image: zoeyvid/ytparty`, or `ghcr.io/zoeyvid/ytparty`). Clients enter the host, port and, as the password, the key the relay logs at every start in the
 in‑game *Relay* screen.
 
 ## Configuration
 
-`YTPARTY_RELAY_PRIVATE_KEY` (required, base64url X25519 private key), `YTPARTY_RELAY_HOST` (default `0.0.0.0`),
+`YTPARTY_RELAY_PRIVATE_KEY` (required, base64url P‑521 private key followed by an ML‑DSA‑87 seed), `YTPARTY_RELAY_HOST` (default `0.0.0.0`),
 `YTPARTY_RELAY_PORT` (default `25599`). See [`../docs/CONFIGURATION.md`](../docs/CONFIGURATION.md).
 
 ## Security
 
-Static‑key hybrid (X25519 ＋ ML‑KEM, Noise NK‑style) forward‑secret handshake, padded AES‑256‑GCM traffic,
+Static‑key hybrid (P‑521 ＋ ML‑KEM‑1024 ＋ ML‑DSA‑87, Noise NK‑style) forward‑secret handshake, padded AES‑256‑GCM traffic,
 per‑IP rate limiting. See [`../docs/SECURITY.md`](../docs/SECURITY.md).

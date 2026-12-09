@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -126,19 +127,19 @@ func (r *relay) handle(c net.Conn) {
 	defer r.release(ip)
 
 	c.SetReadDeadline(time.Now().Add(5 * time.Second))
-	msg1, err := readFrame(c, 16+32+1184)
-	if err != nil || len(msg1) != 16+32+1184 {
+	msg1, err := readFrame(c, 16+133+1568)
+	if err != nil || len(msg1) != 16+133+1568 {
 		return
 	}
-	xcPub, err := ecdh.X25519().NewPublicKey(msg1[16:48])
+	xcPub, err := ecdh.P521().NewPublicKey(msg1[16:149])
 	if err != nil {
 		return
 	}
-	ek, err := mlkem.NewEncapsulationKey768(msg1[48:])
+	ek, err := mlkem.NewEncapsulationKey1024(msg1[149:])
 	if err != nil {
 		return
 	}
-	xs, err := ecdh.X25519().GenerateKey(rand.Reader)
+	xs, err := ecdh.P521().GenerateKey(rand.Reader)
 	if err != nil {
 		return
 	}
@@ -155,17 +156,21 @@ func (r *relay) handle(c net.Conn) {
 	if _, err := rand.Read(sn); err != nil {
 		return
 	}
-	msg2 := append(append(append(make([]byte, 0, 16+32+len(ct)), sn...), xs.PublicKey().Bytes()...), ct...)
-	access := mac(r.pub, []byte("ytparty-access-v3"), msg1, msg2, ee, ssm)
+	msg2 := slices.Concat(sn, xs.PublicKey().Bytes(), ct)
+	signature, err := r.sig.Sign(nil, slices.Concat([]byte("ytparty-sig-v4"), msg1, msg2), nil)
+	if err != nil {
+		return
+	}
+	access := mac(r.key, []byte("ytparty-access-v4"), msg1, msg2, ee, ssm)
 	ga, err := gcm(access)
 	if err != nil {
 		return
 	}
-	g, err := gcm(mac(access, []byte("ytparty-sk-v3"), es))
+	g, err := gcm(mac(access, []byte("ytparty-sk-v4"), es))
 	if err != nil {
 		return
 	}
-	if err := writeFrame(c, g.Seal(ga.Seal(msg2, nonce(1, 0), nil, nil), nonce(1, 0), nil, nil)); err != nil {
+	if err := writeFrame(c, g.Seal(ga.Seal(msg2, nonce(1, 0), slices.Concat(r.id, signature), nil), nonce(1, 0), nil, nil)); err != nil {
 		return
 	}
 	encID, err := readFrame(c, 256+16)

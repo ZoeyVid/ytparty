@@ -5,13 +5,13 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hmac"
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/binary"
 	"math/bits"
 )
 
 func mac(key []byte, parts ...[]byte) []byte {
-	h := hmac.New(sha256.New, key)
+	h := hmac.New(sha512.New384, key)
 	for _, p := range parts {
 		h.Write(p)
 	}
@@ -26,7 +26,7 @@ func nonce(dir byte, ctr uint64) []byte {
 }
 
 func gcm(sk []byte) (cipher.AEAD, error) {
-	blk, err := aes.NewCipher(sk)
+	blk, err := aes.NewCipher(sk[:32])
 	if err != nil {
 		return nil, err
 	}
