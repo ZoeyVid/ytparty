@@ -2,9 +2,9 @@ name: ytparty
 services:
   ytparty:
     container_name: ytparty
-    restart: unless-stopped
     image: zoeyvid/ytparty:latest # or ghcr.io/zoeyvid/ytparty:latest
     pull_policy: always
+    restart: unless-stopped
     network_mode: bridge
     ports:
       - "25599:25599"
